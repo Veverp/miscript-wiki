@@ -1,0 +1,26 @@
+set_step_limit(10000)
+import GUI, holograms, player, event
+
+pl = Player("Veverp")
+ui = GUI.Screen("Голограмма", width=260, height=180)
+ui.label("Личный счётчик: 0", id="counter", x=12, y=30)
+ui.button("Добавить", id="add", x=12, y=55, width=120)
+area = ui.scroll(x=12, y=90, width=110, height=70)
+for i in range(0, 12) {
+    area.label("Строка " + str(i), x=0, y=i * 20)
+}
+ui.graph([10, 25, 18, 40], x=140, y=90, width=100, height=70)
+
+def clicked(data) {
+    n = data.gui.state.count + 1
+    data.gui.state.count = n
+    data.gui.node("counter").text = "Личный счётчик: " + str(n)
+}
+event.on("gui.click", clicked, screen=ui, element="add")
+
+holo = holograms.from_gui(ui, [pl.x, pl.y + 1.6, pl.z + 3], width=3)
+holo.opacity = 0.75
+holo.show(pl)
+holo.view(pl).state.count = 0
+# Панель отображается на три блока к югу от игрока.
+# Клики и прокрутка работают по наведению прицела. Движение свободное.
