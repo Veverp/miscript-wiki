@@ -11,6 +11,8 @@ MiScript выполняет скрипты из специальных блок�
 - [Библиотека: world](#библиотека-world)
 - [Библиотека: server](#библиотека-server)
 - [Библиотека: player](#библиотека-player)
+- [Библиотека: GUI](#библиотека-gui)
+- [Библиотека: holograms](#библиотека-holograms)
 - [Библиотека: event](#библиотека-event)
 - [Библиотека: entity](#библиотека-entity)
 - [Библиотека: chat](#библиотека-chat)
@@ -23,6 +25,8 @@ MiScript выполняет скрипты из специальных блок�
 - [Библиотека: maps](#библиотека-maps)
 - [Библиотека: commands](#библиотека-commands)
 - [Библиотека: registries](#библиотека-registries)
+- [Библиотека: is](#библиотека-is)
+- [Библиотека: redstone](#библиотека-redstone)
 
 ## Основы языка
 
@@ -2416,41 +2420,264 @@ pl.display_name = "{color=gold}Хранитель{/}"
 
 ## Библиотека: GUI
 
-Первая работающая часть: экран с надписями и кнопками, отдельный экземпляр каждого игрока и серверные обработчики. Слоты Inventary пока открываются отдельно через pl.open_inventary; в произвольный экран они ещё не встроены. Изображения, skin, окна, анимации и остальные компоненты остаются проектом.
+### Экземпляры и HUD
+
+`pl.create_gui(ui, id="main")` создаёт закрытый экземпляр, `pl.get_gui(ui, id="main")` находит его, `pl.open_gui(view)` открывает, `pl.close_gui(view)` закрывает. `pl.destroy_gui(view)` удаляет экземпляр; повторное создание даст новый. `pl.gui_instances(ui)` перечисляет экземпляры игрока, `ui.instances()` — экземпляры шаблона всех игроков. `view.reset_layout()` сбрасывает положение и размеры.
+
+`GUI.Hud(title="", width=320, height=240, id=None)` создаёт слой поверх игры. Он не захватывает мышь; открытие и закрытие выполняются теми же методами игрока. Слоты инвентаря в HUD не поддерживаются.
+
+`view.attach_block(pos, dim=None)` или `view.attach_entity(target)` связывает интерфейс с блоком или сущностью; при их недоступности интерфейс закрывается. `view.detach_owner()` снимает связь.
+
+### Шаблон в файле
 
 ```python
-import GUI, player, event
-pl = Player("Veverp")
-ui = GUI.Screen("Панель", id="demo:panel", width=260, height=140)
-ui.label("Нажми кнопку", id="message", x=12, y=35)
-ui.button("Привет", id="hello", x=12, y=70)
-wait(1)
-def clicked(data) {
-    data.gui.node("message").text = "Нажато!"
+ui = GUI.Screen("Меню", id="demo:menu")
+ui.button("Старт", id="start").on("click", "start_action")
+ui.save("world:gui/menu.json")
+
+ui = GUI.load("world:gui/menu.json")
+def start(data) {
+    print("Нажато")
 }
-event.on("gui.click", clicked, screen=ui, element="hello")
-view = pl.open_gui(ui)
+ui.action("start_action", start)
 ```
 
-### Функции и элементы
+Файл находится в `GUI-assets/gui/menu.json` внутри папки мира. Функции остаются в скрипте: сохраняются только имена действий. Прямые обработчики `on("click", функция)` нельзя экспортировать — сначала назначьте имя действия. Обычные общие инвентари в файле должны иметь `id`.
 
-- `GUI.Screen(title="", width=320, height=240, id=None)` — описание экрана. Размеры 1..4096 GUI-пикселей; экран центрируется. Стабильный уникальный id нужен для повторного поиска. Пока id находится в общем пространстве мира: выбирайте собственное пространство имён.
-- `ui.label(text="", id=None, x=0, y=0, width=100, height=20)` — надпись.
-- `ui.button(text="", id=None, x=0, y=0, width=100, height=20)` — кнопка. ID уникальны внутри описания.
-- `pl.create_gui(ui, id="main", state=None)` — получить или создать закрытый экземпляр. state — начальные NBT, копируются только при создании.
-- `pl.get_gui(ui, id="main")` — найти, включая закрытый, либо None.
-- `pl.open_gui(ui, id="main")` / `pl.open_gui(view)` — показать тот же экземпляр, без сброса его элементов.
-- `pl.close_gui(view=None)` — закрыть свой экземпляр; без аргумента — текущий MiScript GUI. Возвращает True, если окно было закрыто.
-- `view.node("id")` — элемент именно этого игрока; `view.state` — его данные; `view.is_open` — открыт ли экран.
-- У элемента можно менять `x`, `y`, `width`, `height`, `text`, `visible`, `enabled`. Изменение закрытой модели сохраняется; открытый экран получает новое состояние.
+### Связанные значения
 
-Шаблон задаёт начальные элементы. Изменение экземпляра не затрагивает шаблон или другого игрока. После перезапуска модели восстанавливаются закрытыми; новое открытие показывает их сохранённые значения. Destroy, общий перечень экземпляров, связи с владельцем машины и полная модель прав пока не реализованы.
+`element.bind_state("text", "label")` показывает `view.state.label`. Для вычислений `element.bind("text", getter, interval=5)` вызывает `getter(data)` каждые пять тиков пока окно открыто; `data.gui` и `data.player` обозначают экземпляр и игрока. В функции чтения нельзя ждать или менять мир. `element.unbind("text")` убирает привязку перед ручным изменением поля.
 
-### Нажатие кнопки
+### Стандартные окна
 
-`event.on("gui.click", handler, screen=ui, element="hello")` выбирает кнопку. Данные: `data.player`, `data.screen`, `data.gui`, `data.element` (ID), `data.button` (пока left). Можно дополнительно выбрать `player="Veverp"` либо `gui=view`. Сервер проверяет активный экземпляр, существование и доступность кнопки; повторы сетевого действия отбрасываются. Клавиатурное подтверждение стандартной кнопки также считается её активацией.
+`pl.open_block_gui(pos, dim=None, remote=False)` открывает меню блока; `remote=True` разрешает открыть его издалека в том же измерении. `pl.open_entity_gui(entity, remote=False)` поддерживает лошадей и торговцев. `pl.open_menu(kind, title=None)` открывает виртуальный `crafting`, `anvil`, `enchanting`, `grindstone`, `smithing`, `cartography`, `loom` или `stonecutter`.
 
-Обработчики пока назначаются через event.on, а не button.on. Для обработки клика скрипт должен оставаться работающим — подписка event.on обеспечивает это. При остановке обработчик прекращает работать; отдельное закрытие окна выполняйте явно. При повторном запуске нужно заново создать подписки.
+### Дополнительные элементы и слоты
+
+`rich_text(text,...)` показывает форматированный текст, `table(options,columns,...)` — таблицу, `graph(values,...)` — график, `gauge(...)` — вертикальный индикатор, `split(direction,value,...)` — разделитель двух дочерних панелей. `item_icon(stack,...)` рисует предмет, `entity_preview(entity,...)` показывает сущность, `ghost_slot(stack,...)` выбирает образец без выдачи предмета.
+
+Для настоящего слота `slot.accepts` принимает ID предмета, тег с `#` или их список; `slot.limit` ограничивает размер стопки. `slot.on("take.before", handler)` позволяет отменить взятие через `data.cancel()`. `slot.on("slot_change", handler)` сообщает об изменении содержимого.
+
+`Inventary.block(pos, dim=None)` даёт живой доступ к инвентарю блока; `Inventary.entity(target)`, `Inventary.equipment(target)` и `Inventary.ender(target)` — к данным сущности. Инвентарь игрока и экипировку можно передать в `slot` напрямую. Для экипировки индекс: `"mainhand"`, `"offhand"`, `"head"`, `"chest"`, `"legs"`, `"feet"`.
+
+`Inventary.transaction([inv1, inv2], handler)` вызывает `handler(tx)`. Через `tx.view(inv)` меняйте копии; `True` применяет изменения, `False` отменяет. `tx.matches(inv,index,item,count=1)` проверяет содержимое, `tx.consume(...)` проверяет и списывает. Ожидание внутри транзакции запрещено.
+
+Временный `Inventary(size, owner=pl)` может возвращать вещи владельцу при `inv.return_on = "close"` или `"destroy"`. Если игрок не в сети, вещи ждут его входа. `inv.destroy("require_empty")`, `inv.destroy("return")` и `inv.destroy("discard")` удаляют инвентарь с выбранной политикой.
+
+### Внешний вид и события
+
+`GUI.Rectangle()`, `GUI.RoundedRectangle(radius=4)`, `GUI.Circle()` и `GUI.Polygon(points)` задают форму попадания через `element.hit_shape`. `skin.transition(ticks)` задаёт плавный переход состояний. `element.sounds.click` и `.hover` принимают ID звука. `GUI.text(key, args=None)` создаёт переводимый текст из ресурспака.
+
+Для перетаскивания задайте `element.draggable = True`, для цели — `target.droppable = True`; событие `drop` содержит `data.target`. `ui.on("key", handler)` и `ui.on("pointer", handler)` отслеживают клавиши и указатель. `ui.debug = True` показывает рамки и ID элементов.
+
+### Создать и открыть
+
+```python
+import GUI, player
+ui = GUI.Screen("Мастерская", width=380, height=280, id="demo:workshop")
+ui.label("Привет!", id="greeting", x=12, y=30)
+pl = Player("Veverp")
+view = pl.open_gui(ui)
+view.node("greeting").x = 50
+```
+
+Шаблон `ui` задаёт начальное содержимое. `view` — отдельный экземпляр конкретного игрока. Повторное открытие возвращает его же. Закрытое окно можно менять; проверка `is_open` для этого не нужна.
+
+### Слоты
+
+```python
+storage = Inventary(25, id="demo:ingredients")
+ui.slot_grid(storage, columns=5, id="ingredients", x=12, y=40)
+output = Inventary(1, id="demo:result")
+result = ui.slot(output, 0, id="result", x=140, y=40)
+result.allow_insert = False
+ui.player_inventory(x=12, y=170)
+```
+
+Нельзя одновременно показать одну и ту же ячейку одного инвентаря дважды.
+
+`slot(inventory,index,...)` показывает одну ячейку; индекс начинается с 0. `slot_grid(inventory,columns,start=0,count=None,...)` — несколько ячеек. `player_inventory(...)` — обычный инвентарь смотрящего игрока с панелью быстрого доступа. `allow_insert` разрешает класть предметы, `allow_extract` — забирать. Переносы проходят через обычный контейнер Minecraft; правила расходования ресурсов задаёт сам скрипт.
+
+### Оформление и текстуры
+
+```python
+ui.backdrop = GUI.fill("#00000060")
+ui.background = GUI.fill("#17212bce", radius=8)
+skin = GUI.Skin()
+skin.state("normal").background = GUI.fill("#284550", radius=4)
+skin.state("hover").background = GUI.fill("#387560", radius=4)
+button = ui.button("Создать", id="craft", x=130, y=80)
+button.skin = skin
+button.text_color = "#ffffff"
+button.tooltip = "Нажмите для создания"
+```
+
+Цвет: `#RRGGBB` или `#RRGGBBAA`, последние две цифры задают прозрачность. Состояния оформления: `normal`, `hover`, `pressed`, `disabled`, `focused`, `selected`, `checked`.
+
+`GUI.texture(resource,region=None,mode="stretch",border=None)` задаёт текстуру фона или переднего плана. `region` — `[x,y,ширина,высота]` внутри PNG. Режимы: `stretch` растягивает, `contain` вписывает, `cover` заполняет с обрезкой, `tile` повторяет, `nine_slice` сохраняет края. Для последнего `border=[слева,сверху,справа,снизу]`.
+
+`resource="minecraft:textures/item/diamond.png"` берёт PNG из ресурсов игры. `resource="world:buttons/start.png"` берёт файл `<папка мира>/GUI-assets/buttons/start.png` и передаёт смотрящему игроку. `GUI.frames([resource1,resource2],frame_ticks=2,loop=True)` меняет изображения каждые два игровых тика. `node.font` принимает ID шрифта из ресурспака.
+
+### Расположение, окна и анимация
+
+```python
+window = ui.window(id="tools", title="Инструменты", x=100, y=30,
+                   width=240, height=180, draggable=True, resizable=True)
+window.label("Я двигаюсь вместе с окном", x=10, y=28)
+window.opacity = 0.85
+window.scale = 1.2
+```
+
+Дочерние координаты отсчитываются от родителя. Окно передвигается за заголовок; размер меняется за нижний правый угол. `modal=True` перекрывает ввод в нижние окна. Escape во время перетаскивания отменяет его.
+
+`row(gap=4,padding=0,...)`, `column(...)` и `grid(columns,...)` размещают детей автоматически. `panel(...)` группирует элементы без автоматического размещения. `scroll(direction="vertical",...)` обрезает и прокручивает детей; другие направления — `horizontal` и `both`.
+
+`width/height` принимают число, `"content"` по содержимому или `"fill"` по родителю. `scale` растягивает пропорционально, `rotation` поворачивает в градусах, `opacity` задаёт прозрачность от 0 до 1. `pivot="center"` или `[x,y]` определяет центр преобразования.
+
+```python
+view = pl.open_gui(ui)
+view.node("tools").animate("x", 140, duration=40, easing="ease_in_out")
+view.root.animate("opacity", 0.5, duration=20)
+```
+
+Анимируются `x`, `y`, `width`, `height`, `scale`, `rotation`, `opacity`. Длительность в игровых тиках. Сглаживание: `linear`, `ease_in`, `ease_out`, `ease_in_out`. Прямое присваивание останавливает анимацию соответствующего свойства. Корень `view.root` меняет весь интерфейс.
+
+### Ввод и выбор
+
+| Вызов | Что создаёт |
+| --- | --- |
+| `text_input(value="",multiline=False,max_length=256,...)` | Текстовое поле; текст хранится в `value`. |
+| `number_input(min,max,step,value,...)` | Числовое поле; границы необязательны, результат — число. |
+| `slider(min=0,max=1,step=0.01,value=0,...)` | Ползунок с округлением до шага. |
+| `checkbox(text,...)`, `toggle(text,...)` | Переключатель; `value` — True/False. |
+| `progress(...)` | Полоса заполнения: `value` между `min` и `max`. |
+| `list(options,...)` | Список с прокруткой. |
+| `select(options,...)` | Выпадающий список. |
+| `tree(options,...)` | Список с отступами по родительским ID. |
+| `tabs(...)` | Вкладки; `tabs.add_tab(id,title)` возвращает панель содержимого. |
+
+Вызовы доступны у `ui` и контейнеров вроде `window`. Общие аргументы: `id`, `x`, `y`, `width`, `height`.
+
+`options` — список строк либо `NBT` с полями `id`, `title`, необязательным `enabled`; у дерева ещё `parent` — ID родителя. Выбранный ID хранится в `value`. В полях работают выделение мышью, копирование/вставка, Ctrl+Z и Ctrl+Shift+Z. Tab переключает фокус; Enter отправляет ввод, в многострочном поле — Ctrl+Enter.
+
+### Обработчики
+
+```python
+def clicked(data) {
+    data.gui.node("craft").text = "Готово!"
+}
+button.on("click", clicked)
+```
+
+`element.on(event,handler)` привязывает функцию к элементу. У элемента шаблона — для всех экземпляров; у `view.node(...)` — только для этого экземпляра.
+
+События: `click` — кнопка; `change` — изменение значения; `submit` — отправка текста; `select` — выбор; `window_move` / `window_resize` — окончание перемещения/изменения размера; `stroke` — завершённая линия мышью на холсте. Общие поля: `data.player`, `data.gui`, `data.screen`, `data.element` — ID элемента. Для изменений доступны `data.old` и `data.value`. Для `stroke` — `data.points`, список точек `[x,y]`.
+
+### Холст
+
+```python
+canvas = ui.canvas(id="drawing", x=200, y=40, width=100, height=100)
+canvas.rect(0, 0, 100, 100, "#182733")
+canvas.line(5, 5, 90, 90, "#66ffbb", width=2)
+canvas.text("Схема", 10, 10)
+```
+
+`image(resource,x,y,width,height)` рисует PNG. `clip(x,y,width,height)` ограничивает последующее рисование, `restore_clip()` снимает последнее ограничение. `clear()` очищает холст; `replace(commands)` заменяет команды списком NBT с полем `op` и аргументами соответствующей команды.
+
+Пример: [gui-workshop.miscript](examples/gui-workshop.miscript).
+
+
+## Библиотека: holograms
+
+```python
+import GUI, holograms
+
+ui = GUI.Screen("Панель", width=260, height=180)
+ui.button("Нажать", id="button", x=20, y=30)
+
+holo = holograms.from_gui(ui, [10, 66, 20], width=3)
+holo.show(@pl)
+```
+
+`holograms.from_gui(gui, pos, width=3, dim=None)` создаёт панель в мире. `gui` — созданный интерфейс; `pos` — `[x, y, z]` или Position; `width` — ширина в блоках. Высота сохраняет пропорции GUI. Без `dim` используется измерение источника скрипта. Клиенту нужен MiScript.
+
+### Управление
+
+| Вызов | Действие |
+| --- | --- |
+| `holo.show(target)` | Показать выбранным игрокам. |
+| `holo.hide(target)` | Скрыть у выбранных игроков и завершить их взаимодействие. |
+| `holo.interact(target)` | Открыть отдельный режим клавиатурного ввода; движение блокируется до Escape. Для кликов, прокрутки и переноса по наведению он не нужен. Игрок должен находиться рядом, в том же измерении, без стены между ним и центром панели. |
+| `holo.view(target)` | Получить GUI одного игрока для изменения его текста, элементов и состояния. Сначала нужен `show`. |
+| `holo.remove()` | Удалить панель у всех зрителей. |
+
+При наведении прицела работают клики, колесо и перенос предметов между слотами. Игрок продолжает двигаться. ЛКМ переносит стопку, ПКМ делит её или кладёт один предмет; Shift-клик использует правила быстрого переноса GUI. Взятая стопка отображается рядом с прицелом. Для ввода текста можно отдельно включить `interact`: этот режим открывает управление клавиатурой, Escape возвращает управление персонажем. Кнопки вызывают обычные обработчики GUI; `data.player` — нажавший игрок, `data.gui` — его экземпляр интерфейса.
+
+### Поля
+
+| Поле | Значение |
+| --- | --- |
+| `holo.position` | Положение центра панели. Для перемещения присвойте `[x, y, z]`. |
+| `holo.width` | Ширина в блоках: больше 0, до 128. |
+| `holo.opacity` | Непрозрачность от 0 до 1. |
+| `holo.billboard` | `True` — поворачивать к камере каждого зрителя. |
+| `holo.rotation` | `[yaw, pitch, roll]` в градусах; используется при `billboard=False`. |
+| `holo.dimension` | ID измерения, только чтение. |
+| `holo.exists` | Существует ли панель. |
+| `holo.id` | ID панели. |
+
+Изменения полей и элементов видны при работающем скрипте, в том числе из `ontick`. Каждый зритель получает своё состояние GUI. Общий Inventary, переданный в слоты, остаётся общим.
+
+```python
+holo.show("Veverp")
+view = holo.view("Veverp")
+view.state.count = 0
+view.node("button").text = "Запустить реактор"
+# Не нужен для кликов и прокрутки по наведению.
+# holo.interact("Veverp") — отдельный режим ввода текста.
+```
+
+При выходе игрока и перезапуске мира список зрителей и состояние сохраняются. Чтобы убрать панель окончательно, вызовите `remove()`.
+
+
+
+### Текст, предметы и блоки
+
+Эти голограммы видны обычным клиентам Minecraft. Возвращается сущность, которую можно перемещать и изменять через библиотеку entity.
+
+| Функция | Действие |
+| --- | --- |
+| `holograms.text(value, pos, dim=None)` | Создать текст. `value` — строка с оформлением chat; `pos` — `[x,y,z]` или Position. |
+| `holograms.item(value, pos, dim=None)` | Показать ItemStack. |
+| `holograms.block(value, pos, dim=None)` | Показать блок по ID или снимку блока. |
+| `holograms.find(dim=None)` | Список загруженных голограмм выбранного измерения. |
+| `holograms.show(holo, target)` | Показать обычную голограмму выбранным игрокам. |
+| `holograms.hide(holo, target)` | Скрыть обычную голограмму у выбранных игроков. |
+| `holograms.hitbox(holo, width, height)` | Создать область нажатия; размеры в блоках. Возвращается сущность Interaction. |
+
+```python
+import holograms
+label = holograms.text("{color=gold}Добро пожаловать!{/}", [10, 66, 20])
+label.text = "Новый текст"
+label.position = [10, 67, 20]
+label.billboard = "center"
+# label.remove() — удалить
+```
+
+`label.opacity` задаётся числом от 0 до 255; у GUI-панели `holo.opacity` — от 0 до 1. У обычной голограммы `billboard` принимает строки `fixed`, `vertical`, `horizontal`, `center`; у GUI-панели — `True` или `False`.
+
+Нажатия по области приходят событием `holograms:click`. `data.player` — игрок, `data.hologram` — голограмма, `data.entity` — область нажатия, `data.button` — `left` или `right`. Также доступны `position` и `dimension`.
+
+```python
+import holograms, event
+label = holograms.text("Нажми", [10, 66, 20])
+hit = holograms.hitbox(label, 1, 1)
+def clicked(data) {
+    data.hologram.text = "Привет, " + data.player.name
+}
+event.on("holograms:click", clicked, entity=hit)
+```
+
 
 ## Библиотека: event
 
@@ -4696,267 +4923,6 @@ event.on("redstone.signal_changed", changed)
 - `redstone.vibration`: сработал датчик; `position`, `dimension`, `entity`, `power`, `frequency`.
 
 
-
-
-## Библиотека: GUI
-
-### Экземпляры и HUD
-
-`pl.create_gui(ui, id="main")` создаёт закрытый экземпляр, `pl.get_gui(ui, id="main")` находит его, `pl.open_gui(view)` открывает, `pl.close_gui(view)` закрывает. `pl.destroy_gui(view)` удаляет экземпляр; повторное создание даст новый. `pl.gui_instances(ui)` перечисляет экземпляры игрока, `ui.instances()` — экземпляры шаблона всех игроков. `view.reset_layout()` сбрасывает положение и размеры.
-
-`GUI.Hud(title="", width=320, height=240, id=None)` создаёт слой поверх игры. Он не захватывает мышь; открытие и закрытие выполняются теми же методами игрока. Слоты инвентаря в HUD не поддерживаются.
-
-`view.attach_block(pos, dim=None)` или `view.attach_entity(target)` связывает интерфейс с блоком или сущностью; при их недоступности интерфейс закрывается. `view.detach_owner()` снимает связь.
-
-### Шаблон в файле
-
-```python
-ui = GUI.Screen("Меню", id="demo:menu")
-ui.button("Старт", id="start").on("click", "start_action")
-ui.save("world:gui/menu.json")
-
-ui = GUI.load("world:gui/menu.json")
-def start(data) {
-    print("Нажато")
-}
-ui.action("start_action", start)
-```
-
-Файл находится в `GUI-assets/gui/menu.json` внутри папки мира. Функции остаются в скрипте: сохраняются только имена действий. Прямые обработчики `on("click", функция)` нельзя экспортировать — сначала назначьте имя действия. Обычные общие инвентари в файле должны иметь `id`.
-
-### Связанные значения
-
-`element.bind_state("text", "label")` показывает `view.state.label`. Для вычислений `element.bind("text", getter, interval=5)` вызывает `getter(data)` каждые пять тиков пока окно открыто; `data.gui` и `data.player` обозначают экземпляр и игрока. В функции чтения нельзя ждать или менять мир. `element.unbind("text")` убирает привязку перед ручным изменением поля.
-
-### Стандартные окна
-
-`pl.open_block_gui(pos, dim=None, remote=False)` открывает меню блока; `remote=True` разрешает открыть его издалека в том же измерении. `pl.open_entity_gui(entity, remote=False)` поддерживает лошадей и торговцев. `pl.open_menu(kind, title=None)` открывает виртуальный `crafting`, `anvil`, `enchanting`, `grindstone`, `smithing`, `cartography`, `loom` или `stonecutter`.
-
-### Дополнительные элементы и слоты
-
-`rich_text(text,...)` показывает форматированный текст, `table(options,columns,...)` — таблицу, `graph(values,...)` — график, `gauge(...)` — вертикальный индикатор, `split(direction,value,...)` — разделитель двух дочерних панелей. `item_icon(stack,...)` рисует предмет, `entity_preview(entity,...)` показывает сущность, `ghost_slot(stack,...)` выбирает образец без выдачи предмета.
-
-Для настоящего слота `slot.accepts` принимает ID предмета, тег с `#` или их список; `slot.limit` ограничивает размер стопки. `slot.on("take.before", handler)` позволяет отменить взятие через `data.cancel()`. `slot.on("slot_change", handler)` сообщает об изменении содержимого.
-
-`Inventary.block(pos, dim=None)` даёт живой доступ к инвентарю блока; `Inventary.entity(target)`, `Inventary.equipment(target)` и `Inventary.ender(target)` — к данным сущности. Инвентарь игрока и экипировку можно передать в `slot` напрямую. Для экипировки индекс: `"mainhand"`, `"offhand"`, `"head"`, `"chest"`, `"legs"`, `"feet"`.
-
-`Inventary.transaction([inv1, inv2], handler)` вызывает `handler(tx)`. Через `tx.view(inv)` меняйте копии; `True` применяет изменения, `False` отменяет. `tx.matches(inv,index,item,count=1)` проверяет содержимое, `tx.consume(...)` проверяет и списывает. Ожидание внутри транзакции запрещено.
-
-Временный `Inventary(size, owner=pl)` может возвращать вещи владельцу при `inv.return_on = "close"` или `"destroy"`. Если игрок не в сети, вещи ждут его входа. `inv.destroy("require_empty")`, `inv.destroy("return")` и `inv.destroy("discard")` удаляют инвентарь с выбранной политикой.
-
-### Внешний вид и события
-
-`GUI.Rectangle()`, `GUI.RoundedRectangle(radius=4)`, `GUI.Circle()` и `GUI.Polygon(points)` задают форму попадания через `element.hit_shape`. `skin.transition(ticks)` задаёт плавный переход состояний. `element.sounds.click` и `.hover` принимают ID звука. `GUI.text(key, args=None)` создаёт переводимый текст из ресурспака.
-
-Для перетаскивания задайте `element.draggable = True`, для цели — `target.droppable = True`; событие `drop` содержит `data.target`. `ui.on("key", handler)` и `ui.on("pointer", handler)` отслеживают клавиши и указатель. `ui.debug = True` показывает рамки и ID элементов.
-
-### Создать и открыть
-
-```python
-import GUI, player
-ui = GUI.Screen("Мастерская", width=380, height=280, id="demo:workshop")
-ui.label("Привет!", id="greeting", x=12, y=30)
-pl = Player("Veverp")
-view = pl.open_gui(ui)
-view.node("greeting").x = 50
-```
-
-Шаблон `ui` задаёт начальное содержимое. `view` — отдельный экземпляр конкретного игрока. Повторное открытие возвращает его же. Закрытое окно можно менять; проверка `is_open` для этого не нужна.
-
-### Слоты
-
-```python
-storage = Inventary(25, id="demo:ingredients")
-ui.slot_grid(storage, columns=5, id="ingredients", x=12, y=40)
-output = Inventary(1, id="demo:result")
-result = ui.slot(output, 0, id="result", x=140, y=40)
-result.allow_insert = False
-ui.player_inventory(x=12, y=170)
-```
-
-Нельзя одновременно показать одну и ту же ячейку одного инвентаря дважды.
-
-`slot(inventory,index,...)` показывает одну ячейку; индекс начинается с 0. `slot_grid(inventory,columns,start=0,count=None,...)` — несколько ячеек. `player_inventory(...)` — обычный инвентарь смотрящего игрока с панелью быстрого доступа. `allow_insert` разрешает класть предметы, `allow_extract` — забирать. Переносы проходят через обычный контейнер Minecraft; правила расходования ресурсов задаёт сам скрипт.
-
-### Оформление и текстуры
-
-```python
-ui.backdrop = GUI.fill("#00000060")
-ui.background = GUI.fill("#17212bce", radius=8)
-skin = GUI.Skin()
-skin.state("normal").background = GUI.fill("#284550", radius=4)
-skin.state("hover").background = GUI.fill("#387560", radius=4)
-button = ui.button("Создать", id="craft", x=130, y=80)
-button.skin = skin
-button.text_color = "#ffffff"
-button.tooltip = "Нажмите для создания"
-```
-
-Цвет: `#RRGGBB` или `#RRGGBBAA`, последние две цифры задают прозрачность. Состояния оформления: `normal`, `hover`, `pressed`, `disabled`, `focused`, `selected`, `checked`.
-
-`GUI.texture(resource,region=None,mode="stretch",border=None)` задаёт текстуру фона или переднего плана. `region` — `[x,y,ширина,высота]` внутри PNG. Режимы: `stretch` растягивает, `contain` вписывает, `cover` заполняет с обрезкой, `tile` повторяет, `nine_slice` сохраняет края. Для последнего `border=[слева,сверху,справа,снизу]`.
-
-`resource="minecraft:textures/item/diamond.png"` берёт PNG из ресурсов игры. `resource="world:buttons/start.png"` берёт файл `<папка мира>/GUI-assets/buttons/start.png` и передаёт смотрящему игроку. `GUI.frames([resource1,resource2],frame_ticks=2,loop=True)` меняет изображения каждые два игровых тика. `node.font` принимает ID шрифта из ресурспака.
-
-### Расположение, окна и анимация
-
-```python
-window = ui.window(id="tools", title="Инструменты", x=100, y=30,
-                   width=240, height=180, draggable=True, resizable=True)
-window.label("Я двигаюсь вместе с окном", x=10, y=28)
-window.opacity = 0.85
-window.scale = 1.2
-```
-
-Дочерние координаты отсчитываются от родителя. Окно передвигается за заголовок; размер меняется за нижний правый угол. `modal=True` перекрывает ввод в нижние окна. Escape во время перетаскивания отменяет его.
-
-`row(gap=4,padding=0,...)`, `column(...)` и `grid(columns,...)` размещают детей автоматически. `panel(...)` группирует элементы без автоматического размещения. `scroll(direction="vertical",...)` обрезает и прокручивает детей; другие направления — `horizontal` и `both`.
-
-`width/height` принимают число, `"content"` по содержимому или `"fill"` по родителю. `scale` растягивает пропорционально, `rotation` поворачивает в градусах, `opacity` задаёт прозрачность от 0 до 1. `pivot="center"` или `[x,y]` определяет центр преобразования.
-
-```python
-view = pl.open_gui(ui)
-view.node("tools").animate("x", 140, duration=40, easing="ease_in_out")
-view.root.animate("opacity", 0.5, duration=20)
-```
-
-Анимируются `x`, `y`, `width`, `height`, `scale`, `rotation`, `opacity`. Длительность в игровых тиках. Сглаживание: `linear`, `ease_in`, `ease_out`, `ease_in_out`. Прямое присваивание останавливает анимацию соответствующего свойства. Корень `view.root` меняет весь интерфейс.
-
-### Ввод и выбор
-
-| Вызов | Что создаёт |
-| --- | --- |
-| `text_input(value="",multiline=False,max_length=256,...)` | Текстовое поле; текст хранится в `value`. |
-| `number_input(min,max,step,value,...)` | Числовое поле; границы необязательны, результат — число. |
-| `slider(min=0,max=1,step=0.01,value=0,...)` | Ползунок с округлением до шага. |
-| `checkbox(text,...)`, `toggle(text,...)` | Переключатель; `value` — True/False. |
-| `progress(...)` | Полоса заполнения: `value` между `min` и `max`. |
-| `list(options,...)` | Список с прокруткой. |
-| `select(options,...)` | Выпадающий список. |
-| `tree(options,...)` | Список с отступами по родительским ID. |
-| `tabs(...)` | Вкладки; `tabs.add_tab(id,title)` возвращает панель содержимого. |
-
-Вызовы доступны у `ui` и контейнеров вроде `window`. Общие аргументы: `id`, `x`, `y`, `width`, `height`.
-
-`options` — список строк либо `NBT` с полями `id`, `title`, необязательным `enabled`; у дерева ещё `parent` — ID родителя. Выбранный ID хранится в `value`. В полях работают выделение мышью, копирование/вставка, Ctrl+Z и Ctrl+Shift+Z. Tab переключает фокус; Enter отправляет ввод, в многострочном поле — Ctrl+Enter.
-
-### Обработчики
-
-```python
-def clicked(data) {
-    data.gui.node("craft").text = "Готово!"
-}
-button.on("click", clicked)
-```
-
-`element.on(event,handler)` привязывает функцию к элементу. У элемента шаблона — для всех экземпляров; у `view.node(...)` — только для этого экземпляра.
-
-События: `click` — кнопка; `change` — изменение значения; `submit` — отправка текста; `select` — выбор; `window_move` / `window_resize` — окончание перемещения/изменения размера; `stroke` — завершённая линия мышью на холсте. Общие поля: `data.player`, `data.gui`, `data.screen`, `data.element` — ID элемента. Для изменений доступны `data.old` и `data.value`. Для `stroke` — `data.points`, список точек `[x,y]`.
-
-### Холст
-
-```python
-canvas = ui.canvas(id="drawing", x=200, y=40, width=100, height=100)
-canvas.rect(0, 0, 100, 100, "#182733")
-canvas.line(5, 5, 90, 90, "#66ffbb", width=2)
-canvas.text("Схема", 10, 10)
-```
-
-`image(resource,x,y,width,height)` рисует PNG. `clip(x,y,width,height)` ограничивает последующее рисование, `restore_clip()` снимает последнее ограничение. `clear()` очищает холст; `replace(commands)` заменяет команды списком NBT с полем `op` и аргументами соответствующей команды.
-
-Пример: [gui-workshop.miscript](examples/gui-workshop.miscript).
-
-
-## Библиотека: holograms — GUI в мире
-
-```python
-import GUI, holograms
-
-ui = GUI.Screen("Панель", width=260, height=180)
-ui.button("Нажать", id="button", x=20, y=30)
-
-holo = holograms.from_gui(ui, [10, 66, 20], width=3)
-holo.show(@pl)
-```
-
-`holograms.from_gui(gui, pos, width=3, dim=None)` создаёт панель в мире. `gui` — созданный интерфейс; `pos` — `[x, y, z]` или Position; `width` — ширина в блоках. Высота сохраняет пропорции GUI. Без `dim` используется измерение источника скрипта. Клиенту нужен MiScript.
-
-### Управление
-
-| Вызов | Действие |
-| --- | --- |
-| `holo.show(target)` | Показать выбранным игрокам. |
-| `holo.hide(target)` | Скрыть у выбранных игроков и завершить их взаимодействие. |
-| `holo.interact(target)` | Открыть отдельный режим клавиатурного ввода; движение блокируется до Escape. Для кликов, прокрутки и переноса по наведению он не нужен. Игрок должен находиться рядом, в том же измерении, без стены между ним и центром панели. |
-| `holo.view(target)` | Получить GUI одного игрока для изменения его текста, элементов и состояния. Сначала нужен `show`. |
-| `holo.remove()` | Удалить панель у всех зрителей. |
-
-При наведении прицела работают клики, колесо и перенос предметов между слотами. Игрок продолжает двигаться. ЛКМ переносит стопку, ПКМ делит её или кладёт один предмет; Shift-клик использует правила быстрого переноса GUI. Взятая стопка отображается рядом с прицелом. Для ввода текста можно отдельно включить `interact`: этот режим открывает управление клавиатурой, Escape возвращает управление персонажем. Кнопки вызывают обычные обработчики GUI; `data.player` — нажавший игрок, `data.gui` — его экземпляр интерфейса.
-
-### Поля
-
-| Поле | Значение |
-| --- | --- |
-| `holo.position` | Положение центра панели. Для перемещения присвойте `[x, y, z]`. |
-| `holo.width` | Ширина в блоках: больше 0, до 128. |
-| `holo.opacity` | Непрозрачность от 0 до 1. |
-| `holo.billboard` | `True` — поворачивать к камере каждого зрителя. |
-| `holo.rotation` | `[yaw, pitch, roll]` в градусах; используется при `billboard=False`. |
-| `holo.dimension` | ID измерения, только чтение. |
-| `holo.exists` | Существует ли панель. |
-| `holo.id` | ID панели. |
-
-Изменения полей и элементов видны при работающем скрипте, в том числе из `ontick`. Каждый зритель получает своё состояние GUI. Общий Inventary, переданный в слоты, остаётся общим.
-
-```python
-holo.show("Veverp")
-view = holo.view("Veverp")
-view.state.count = 0
-view.node("button").text = "Запустить реактор"
-# Не нужен для кликов и прокрутки по наведению.
-# holo.interact("Veverp") — отдельный режим ввода текста.
-```
-
-При выходе игрока и перезапуске мира список зрителей и состояние сохраняются. Чтобы убрать панель окончательно, вызовите `remove()`.
-
-
-
-### Текст, предметы и блоки
-
-Эти голограммы видны обычным клиентам Minecraft. Возвращается сущность, которую можно перемещать и изменять через библиотеку entity.
-
-| Функция | Действие |
-| --- | --- |
-| `holograms.text(value, pos, dim=None)` | Создать текст. `value` — строка с оформлением chat; `pos` — `[x,y,z]` или Position. |
-| `holograms.item(value, pos, dim=None)` | Показать ItemStack. |
-| `holograms.block(value, pos, dim=None)` | Показать блок по ID или снимку блока. |
-| `holograms.find(dim=None)` | Список загруженных голограмм выбранного измерения. |
-| `holograms.show(holo, target)` | Показать обычную голограмму выбранным игрокам. |
-| `holograms.hide(holo, target)` | Скрыть обычную голограмму у выбранных игроков. |
-| `holograms.hitbox(holo, width, height)` | Создать область нажатия; размеры в блоках. Возвращается сущность Interaction. |
-
-```python
-import holograms
-label = holograms.text("{color=gold}Добро пожаловать!{/}", [10, 66, 20])
-label.text = "Новый текст"
-label.position = [10, 67, 20]
-label.billboard = "center"
-# label.remove() — удалить
-```
-
-`label.opacity` задаётся числом от 0 до 255; у GUI-панели `holo.opacity` — от 0 до 1. У обычной голограммы `billboard` принимает строки `fixed`, `vertical`, `horizontal`, `center`; у GUI-панели — `True` или `False`.
-
-Нажатия по области приходят событием `holograms:click`. `data.player` — игрок, `data.hologram` — голограмма, `data.entity` — область нажатия, `data.button` — `left` или `right`. Также доступны `position` и `dimension`.
-
-```python
-import holograms, event
-label = holograms.text("Нажми", [10, 66, 20])
-hit = holograms.hitbox(label, 1, 1)
-def clicked(data) {
-    data.hologram.text = "Привет, " + data.player.name
-}
-event.on("holograms:click", clicked, entity=hit)
-```
 
 
 ## Ограничения
